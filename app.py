@@ -11,15 +11,22 @@ from werkzeug.utils import secure_filename
 from datetime import datetime
 import threading
 import time
+from dotenv import load_dotenv
 
-app = Flask(__name__, static_folder='.', static_url_path='')
-CORS(app)
+# ========== ЗАГРУЗКА КЛЮЧЕЙ ИЗ .env ФАЙЛА ==========
+# ВАЖНО: Создайте файл .env в той же папке с содержимым:
+# API_KEY=ваш_настоящий_ключ_undresswith_ai
+# IMGBB_API_KEY=ваш_настоящий_ключ_imgbb
+# SECRET_KEY=сгенерируйте_случайную_строку
+
+load_dotenv()
+
+# Ключи берутся из переменных окружения
+API_KEY = os.getenv('API_KEY', '')
+IMGBB_API_KEY = os.getenv('IMGBB_API_KEY', '')
+SECRET_KEY = os.getenv('SECRET_KEY', 'dev-secret-key-change-in-production')
 
 # ========== КОНФИГУРАЦИЯ ==========
-# ВАЖНО: ЗАМЕНИТЕ ЭТИ КЛЮЧИ НА СВОИ РЕАЛЬНЫЕ КЛЮЧИ!
-API_KEY = "69d4f8ccdd17192be99b561458d56641"  # Ключ от undresswith.ai (начинается на sk_...)
-IMGBB_API_KEY = "8c1c6374344452956c3421e30d3c53ad"  # Бесплатный ключ от imgbb.com
-
 # URL API
 UNDRESS_API_URL = "https://api.undresswith.ai/undress_api/undress"
 UNDRESS_CHECK_URL = "https://api.undresswith.ai/undress_api/check_item"
@@ -30,8 +37,12 @@ UPLOAD_FOLDER = 'uploads'
 ALLOWED_EXTENSIONS = {'png', 'jpg', 'jpeg', 'webp'}
 MAX_CONTENT_LENGTH = 10 * 1024 * 1024  # 10MB
 
+app = Flask(__name__, static_folder='.', static_url_path='')
+CORS(app)
+
 app.config['UPLOAD_FOLDER'] = UPLOAD_FOLDER
 app.config['MAX_CONTENT_LENGTH'] = MAX_CONTENT_LENGTH
+app.config['SECRET_KEY'] = SECRET_KEY
 
 # База данных (в памяти для демо)
 tasks_db = {}
@@ -44,15 +55,12 @@ def allowed_file(filename):
 def fix_file_extension(filepath, original_filename):
     """Исправляет расширение файла если оно отсутствует или неправильное"""
     try:
-        # Проверяем существование файла
         if not os.path.exists(filepath):
             return filepath
         
-        # Определяем MIME-тип файла
         mime_type, encoding = mimetypes.guess_type(filepath)
         
         if mime_type:
-            # Сопоставляем MIME-тип с расширением
             extension_map = {
                 'image/jpeg': '.jpg',
                 'image/jpg': '.jpg',
@@ -65,11 +73,8 @@ def fix_file_extension(filepath, original_filename):
                 correct_ext = extension_map[mime_type]
                 current_ext = os.path.splitext(filepath)[1].lower()
                 
-                # Если расширение неправильное или отсутствует
                 if current_ext != correct_ext:
                     new_filepath = filepath.rsplit('.', 1)[0] + correct_ext
-                    
-                    # Переименовываем файл
                     shutil.move(filepath, new_filepath)
                     print(f"✅ Исправлено расширение: {os.path.basename(filepath)} -> {os.path.basename(new_filepath)}")
                     return new_filepath
@@ -84,28 +89,22 @@ def save_uploaded_file(file):
     if not os.path.exists(UPLOAD_FOLDER):
         os.makedirs(UPLOAD_FOLDER)
     
-    # Используем оригинальное имя файла, но делаем безопасным
     original_name = secure_filename(file.filename)
     
-    # Если имя пустое или без расширения, генерируем своё
     if not original_name:
         original_name = f"image_{uuid.uuid4()}.jpg"
     elif '.' not in original_name:
-        # Добавляем .jpg по умолчанию если нет расширения
         original_name = original_name + '.jpg'
     
     unique_filename = f"{uuid.uuid4()}_{original_name}"
     filepath = os.path.join(UPLOAD_FOLDER, unique_filename)
     
     try:
-        # Сохраняем файл
         file.save(filepath)
         print(f"📁 Файл сохранён: {unique_filename}")
         
-        # Проверяем и исправляем расширение если нужно
         filepath = fix_file_extension(filepath, original_name)
         
-        # Обновляем имя файла если оно изменилось
         if filepath != os.path.join(UPLOAD_FOLDER, unique_filename):
             unique_filename = os.path.basename(filepath)
             print(f"📝 Исправленное имя файла: {unique_filename}")
@@ -114,7 +113,6 @@ def save_uploaded_file(file):
         
     except Exception as e:
         print(f"❌ Ошибка сохранения файла: {e}")
-        # Создаём резервное имя
         backup_name = f"backup_{uuid.uuid4()}.jpg"
         backup_path = os.path.join(UPLOAD_FOLDER, backup_name)
         file.save(backup_path)
@@ -123,11 +121,10 @@ def save_uploaded_file(file):
 def validate_image_file(filepath):
     """Проверяет валидность изображения"""
     try:
-        # Пробуем импортировать PIL если установлен
         try:
             from PIL import Image
             with Image.open(filepath) as img:
-                img.verify()  # Проверяем целостность файла
+                img.verify()
                 img_format = img.format
                 print(f"   Формат изображения: {img_format}")
                 return True, img_format
@@ -143,43 +140,40 @@ def validate_image_file(filepath):
 
 def upload_to_imgbb(image_path):
     """Загружает изображение на ImgBB с улучшенной обработкой ошибок"""
+    if not IMGBB_API_KEY:
+        print("❌ ImgBB API ключ не установлен")
+        return None
+    
     try:
-        # Проверяем существует ли файл
         if not os.path.exists(image_path):
             print(f"❌ Файл не существует: {image_path}")
             return None
         
-        # Проверяем размер файла (ImgBB имеет лимиты)
         file_size = os.path.getsize(image_path)
         file_size_mb = file_size / 1024 / 1024
         
         print(f"   Размер файла: {file_size_mb:.2f}MB")
         
-        # ImgBB имеет лимит 32MB
         if file_size > 32 * 1024 * 1024:
             print(f"❌ Файл слишком большой для ImgBB: {file_size_mb:.1f}MB (максимум 32MB)")
             return None
         
-        # Проверяем что это изображение
         is_valid, img_format = validate_image_file(image_path)
         if not is_valid:
             print("❌ Файл не является валидным изображением")
             return None
         
-        # Кодируем в base64
         print(f"   Кодирую в base64...")
         with open(image_path, "rb") as image_file:
             encoded_string = base64.b64encode(image_file.read()).decode('utf-8')
         
-        # Проверяем длину base64 (ImgBB имеет лимиты)
         encoded_size_kb = len(encoded_string) / 1024
         print(f"   Размер base64: {encoded_size_kb:.1f}KB")
         
-        if len(encoded_string) > 10000000:  # Примерно 7.5MB изображение
+        if len(encoded_string) > 10000000:
             print("❌ Изображение слишком большое после кодирования")
             return None
         
-        # Загружаем на ImgBB
         payload = {
             "key": IMGBB_API_KEY,
             "image": encoded_string,
@@ -188,7 +182,6 @@ def upload_to_imgbb(image_path):
         filename = os.path.basename(image_path)
         print(f"📤 Загрузка '{filename}' ({file_size_mb:.2f}MB) на ImgBB...")
         
-        # Увеличиваем таймаут для больших файлов
         timeout = min(60, 30 + file_size_mb * 2)
         
         response = requests.post(IMGBB_UPLOAD_URL, data=payload, timeout=timeout)
@@ -205,11 +198,9 @@ def upload_to_imgbb(image_path):
             status_code = result.get('status_code', 'No status')
             print(f"❌ Ошибка ImgBB (код {status_code}): {error_msg}")
             
-            # Детальная диагностика
             if 'error' in result:
                 print(f"   Детали ошибки: {result['error']}")
             
-            # Проверяем частые ошибки
             if "key" in error_msg.lower():
                 print("   ⚠️ Возможно неверный API ключ ImgBB!")
             elif "size" in error_msg.lower():
@@ -220,15 +211,13 @@ def upload_to_imgbb(image_path):
             return None
             
     except requests.exceptions.Timeout:
-        print("❌ Таймаут при загрузке на ImgBB (файл слишком большой или медленный интернет)")
+        print("❌ Таймаут при загрузке на ImgBB")
         return None
     except requests.exceptions.ConnectionError:
         print("❌ Ошибка соединения с ImgBB")
         return None
     except Exception as e:
         print(f"❌ Непредвиденная ошибка при загрузке на ImgBB: {type(e).__name__}: {str(e)[:100]}")
-        import traceback
-        traceback.print_exc()
         return None
 
 def upload_to_fileio(image_path):
@@ -238,7 +227,7 @@ def upload_to_fileio(image_path):
             return None
         
         file_size = os.path.getsize(image_path)
-        if file_size > 100 * 1024 * 1024:  # 100MB лимит File.io
+        if file_size > 100 * 1024 * 1024:
             print(f"❌ Файл слишком большой для File.io: {file_size/1024/1024:.1f}MB")
             return None
         
@@ -269,6 +258,10 @@ def upload_to_fileio(image_path):
 
 def call_undress_api(image_url):
     """Вызов API undresswith.ai для обработки изображения"""
+    if not API_KEY:
+        print("❌ Undress API ключ не установлен")
+        return None
+    
     headers = {
         'Content-Type': 'application/json; charset=UTF-8',
         'Accept': 'application/json; charset=UTF-8',
@@ -296,13 +289,11 @@ def call_undress_api(image_url):
         return None
 
 def check_undress_task_status(task_uid):
-    """РЕАЛЬНАЯ проверка статуса задачи через API /check_item"""
-    # Проверяем только, не является ли ключ пустой строкой
-    if not API_KEY or API_KEY.strip() == "":
-        print("❌ API ключ Undress пустой.")
+    """Проверка статуса задачи через API /check_item"""
+    if not API_KEY:
+        print("❌ Undress API ключ не установлен")
         return {"status": "error", "message": "API key not set"}
 
-    # Убрали проверку на строку-шаблон
     headers = {
         'Content-Type': 'application/json; charset=UTF-8',
         'Accept': 'application/json; charset=UTF-8',
@@ -321,7 +312,6 @@ def check_undress_task_status(task_uid):
         if result.get('code') == 1:
             api_status = result['data']['status']
             
-            # Статусы API: 1 = processing, 2 = completed
             if api_status == 2:
                 result_urls = result['data'].get('results', [])
                 if result_urls and len(result_urls) > 0:
@@ -359,7 +349,7 @@ def check_undress_task_status(task_uid):
         return {"status": "error", "message": str(e)}
 
 def process_image_task(task_id):
-    """Фоновая обработка задачи с РЕАЛЬНЫМ API и опросом статуса"""
+    """Фоновая обработка задачи с API и опросом статуса"""
     if task_id not in tasks_db:
         return
     
@@ -373,14 +363,11 @@ def process_image_task(task_id):
         print(f"   Файл: {task['filename']}")
         print(f"   Размер: {task.get('file_size', 0)/1024:.1f}KB")
         
-        # 1. Загружаем изображение на хостинг (пробуем разные сервисы)
         task['status'] = 'uploading_to_hosting'
         print("📤 Загрузка на хостинг...")
         
-        # Пробуем ImgBB сначала
         image_url = upload_to_imgbb(task['filepath'])
         
-        # Если ImgBB не сработал, пробуем File.io
         if not image_url:
             print("⚠️ ImgBB не сработал, пробую File.io...")
             image_url = upload_to_fileio(task['filepath'])
@@ -400,7 +387,6 @@ def process_image_task(task_id):
         task['status'] = 'sending_to_api'
         print(f"✅ Изображение загружено на {task['hosting_service']}")
         
-        # 2. Отправляем в Undress API
         print("🤖 Отправка в AI API...")
         api_result = call_undress_api(image_url)
         
@@ -416,23 +402,19 @@ def process_image_task(task_id):
             print(f"   Примерное время: {task['estimated_time']} сек.")
             print("="*60)
             
-            # 3. Запускаем ОПРОС статуса до завершения
             def poll_task_status():
                 max_attempts = 30
                 attempt = 0
-                # Начинаем с оценочного времени + запас
                 base_wait = max(task['estimated_time'], 10)
                 
                 while attempt < max_attempts and task_id in tasks_db:
                     attempt += 1
                     
-                    # Ждём перед очередной проверкой
                     current_wait = min(base_wait + (attempt * 2), 30)
                     print(f"\n📊 Попытка {attempt}/{max_attempts} для задачи {task_id[:8]}")
                     print(f"   Жду {current_wait} сек...")
                     time.sleep(current_wait)
                     
-                    # Проверяем реальный статус через API
                     status_info = check_undress_task_status(task['api_uid'])
                     
                     current_status = status_info['status']
@@ -491,8 +473,6 @@ def process_image_task(task_id):
         task['status'] = 'failed'
         task['error'] = str(e)
         print(f"\n❌ Исключение при обработке: {e}")
-        import traceback
-        traceback.print_exc()
         print("="*60)
 
 # ========== API ЭНДПОИНТЫ ==========
@@ -534,9 +514,7 @@ def process_image():
         if file.filename == '':
             return jsonify({'success': False, 'error': 'Файл не выбран'})
         
-        # Проверяем расширение
         if not allowed_file(file.filename):
-            # Пробуем принять файл без расширения
             print(f"⚠️ Файл без правильного расширения: {file.filename}")
         
         if user_id not in users_db:
@@ -695,46 +673,9 @@ def add_tokens():
         print(f"❌ Ошибка в /api/add_tokens: {e}")
         return jsonify({'success': False, 'error': str(e)})
 
-@app.route('/api/webhook/undress', methods=['POST'])
-def undress_webhook():
-    try:
-        data = request.json
-        print(f"📨 Получен вебхук от Undress API:")
-        print(json.dumps(data, indent=2))
-        
-        task_uid = data.get('uid')
-        status = data.get('status')
-        result_url = data.get('result_url')
-        
-        if not task_uid:
-            return jsonify({'success': False, 'error': 'No task UID provided'})
-        
-        task_found = None
-        for task_id, task in tasks_db.items():
-            if task.get('api_uid') == task_uid:
-                task_found = task_id
-                break
-        
-        if task_found:
-            if status == 'completed' and result_url:
-                tasks_db[task_found]['status'] = 'completed'
-                tasks_db[task_found]['result_url'] = result_url
-                tasks_db[task_found]['completed_at'] = datetime.now().isoformat()
-                print(f"✅ Задача {task_found} обновлена через вебхук")
-            else:
-                tasks_db[task_found]['status'] = status
-                print(f"ℹ️ Статус задачи {task_found} обновлен: {status}")
-        else:
-            print(f"⚠️ Задача с UID {task_uid} не найдена в базе")
-        
-        return jsonify({'success': True, 'message': 'Webhook received'})
-        
-    except Exception as e:
-        print(f"❌ Ошибка обработки вебхука: {e}")
-        return jsonify({'success': False, 'error': str(e)})
-
 @app.route('/api/test', methods=['GET'])
 def test_api():
+    """Тестовый эндпоинт для проверки работы API"""
     return jsonify({
         'success': True,
         'service': 'AI Photo Processing API',
@@ -742,43 +683,10 @@ def test_api():
         'timestamp': datetime.now().isoformat(),
         'tasks_in_db': len(tasks_db),
         'users_in_db': len(users_db),
-        'api_key_set': API_KEY != "69d4f8ccdd17192be99b561458d56641",
-        'imgbb_key_set': IMGBB_API_KEY != "8c1c6374344452956c3421e30d3c53ad",
-        'version': '1.2.0',
-        'features': ['multi-hosting-fallback', 'file-extension-fix', 'real-status-check']
-    })
-
-@app.route('/api/debug/tasks', methods=['GET'])
-def debug_tasks():
-    """Эндпоинт для отладки - показывает все задачи"""
-    return jsonify({
-        'success': True,
-        'total_tasks': len(tasks_db),
-        'tasks': [
-            {
-                'id': task_id,
-                'user_id': task['user_id'],
-                'status': task['status'],
-                'created_at': task['created_at'],
-                'api_uid': task.get('api_uid'),
-                'result_url': task.get('result_url'),
-                'error': task.get('error'),
-                'hosting': task.get('hosting_service'),
-                'filename': task.get('filename')
-            }
-            for task_id, task in tasks_db.items()
-        ]
-    })
-
-@app.route('/api/test/upload', methods=['GET'])
-def test_upload_endpoint():
-    """Тестовый эндпоинт для проверки загрузки файлов"""
-    return jsonify({
-        'success': True,
-        'message': 'Upload test endpoint',
-        'allowed_extensions': list(ALLOWED_EXTENSIONS),
-        'max_size_mb': MAX_CONTENT_LENGTH / 1024 / 1024,
-        'upload_folder': os.path.abspath(UPLOAD_FOLDER)
+        'api_key_configured': bool(API_KEY and API_KEY != ''),
+        'imgbb_key_configured': bool(IMGBB_API_KEY and IMGBB_API_KEY != ''),
+        'version': '2.0.0',
+        'security': 'env-based-configuration'
     })
 
 # ========== ЗАПУСК СЕРВЕРА ==========
@@ -786,9 +694,9 @@ if __name__ == '__main__':
     os.makedirs(UPLOAD_FOLDER, exist_ok=True)
     
     print("\n" + "="*60)
-    print("🚀 AI Photo Processing Server v1.2.0")
+    print("🚀 AI Photo Processing Server v2.0.0")
     print("="*60)
-    print("✨ Улучшенная версия с исправлением ошибок загрузки!")
+    print("🔒 БЕЗОПАСНАЯ ВЕРСИЯ - ключи загружаются из .env файла")
     print("="*60)
     
     # Проверка установленных библиотек
@@ -796,36 +704,29 @@ if __name__ == '__main__':
         import PIL
         print("✅ Pillow (PIL) установлен")
     except ImportError:
-        print("⚠️  Pillow (PIL) не установлен. Установите: pip install Pillow")
+        print("⚠️  Pillow (PIL) не установлен. Рекомендуется: pip install Pillow")
     
     # Проверка ключей
-    key_issues = []
-    
-    if API_KEY == "69d4f8ccdd17192be99b561458d56641":
-        key_issues.append("❌ API ключ Undress не установлен!")
+    if not API_KEY or API_KEY.strip() == "":
+        print("❌ ВНИМАНИЕ: API ключ Undress не настроен в .env файле!")
+        print("   Создайте файл .env с содержимым:")
+        print("   API_KEY=ваш_ключ_undresswith_ai")
     else:
-        print(f"✅ Undress API ключ: {API_KEY[:10]}...")
+        print(f"✅ Undress API ключ: настроен (длина: {len(API_KEY)} символов)")
     
-    if IMGBB_API_KEY == "8c1c6374344452956c3421e30d3c53ad":
-        key_issues.append("❌ ImgBB API ключ не установлен!")
+    if not IMGBB_API_KEY or IMGBB_API_KEY.strip() == "":
+        print("❌ ВНИМАНИЕ: ImgBB API ключ не настроен в .env файле!")
+        print("   Добавьте в .env файл:")
+        print("   IMGBB_API_KEY=ваш_ключ_imgbb")
     else:
-        print(f"✅ ImgBB API ключ: {IMGBB_API_KEY[:10]}...")
-    
-    if key_issues:
-        print("\n⚠️  ВНИМАНИЕ:")
-        for issue in key_issues:
-            print(f"   {issue}")
-        print("\n   Без ключей загрузка изображений не будет работать!")
-    else:
-        print("\n✅ Все ключи настроены правильно!")
+        print(f"✅ ImgBB API ключ: настроен (длина: {len(IMGBB_API_KEY)} символов)")
     
     print(f"\n📁 Папка загрузок: {os.path.abspath(UPLOAD_FOLDER)}")
     print(f"🌐 WebApp доступен по: http://localhost:5000")
     print(f"🤖 API доступен по: http://localhost:5000/api/...")
-    print(f"🐞 Отладка задач: http://localhost:5000/api/debug/tasks")
-    print(f"🧪 Тест загрузки: http://localhost:5000/api/test/upload")
+    print(f"🧪 Проверка API: http://localhost:5000/api/test")
     print("="*60)
-    print("Логи процесса обработки:")
-    print("-"*60)
+    print("ВАЖНО: API ключи теперь безопасно хранятся в .env файле!")
+    print("="*60)
     
     app.run(debug=True, port=5000, host='0.0.0.0')
