@@ -1,0 +1,412 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI Photo Magic</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, sans-serif;
+        }
+        
+        body {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            padding: 20px;
+        }
+        
+        .container {
+            width: 100%;
+            max-width: 500px;
+            background: white;
+            border-radius: 20px;
+            box-shadow: 0 20px 60px rgba(0,0,0,0.3);
+            overflow: hidden;
+            padding: 30px;
+        }
+        
+        .header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 30px;
+            padding-bottom: 20px;
+            border-bottom: 1px solid #eee;
+        }
+        
+        .logo {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            font-size: 24px;
+            font-weight: bold;
+            color: #764ba2;
+        }
+        
+        .logo i {
+            font-size: 28px;
+        }
+        
+        .tokens {
+            background: #f8f9fa;
+            padding: 8px 16px;
+            border-radius: 20px;
+            font-weight: 600;
+            color: #333;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+        
+        .tokens i {
+            color: #ffc107;
+        }
+        
+        .main-content {
+            text-align: center;
+        }
+        
+        .title {
+            font-size: 28px;
+            color: #333;
+            margin-bottom: 10px;
+        }
+        
+        .subtitle {
+            color: #666;
+            margin-bottom: 40px;
+            font-size: 16px;
+        }
+        
+        .upload-area {
+            border: 3px dashed #ddd;
+            border-radius: 15px;
+            padding: 50px 20px;
+            margin-bottom: 30px;
+            cursor: pointer;
+            transition: all 0.3s;
+            background: #fafafa;
+        }
+        
+        .upload-area:hover {
+            border-color: #764ba2;
+            background: #f5f0ff;
+        }
+        
+        .upload-area.drag-over {
+            border-color: #764ba2;
+            background: #f5f0ff;
+            transform: scale(1.02);
+        }
+        
+        .upload-icon {
+            font-size: 60px;
+            color: #764ba2;
+            margin-bottom: 20px;
+        }
+        
+        .upload-text {
+            font-size: 18px;
+            color: #333;
+            margin-bottom: 10px;
+        }
+        
+        .upload-hint {
+            color: #888;
+            font-size: 14px;
+        }
+        
+        .preview-container {
+            margin-top: 20px;
+            display: none;
+        }
+        
+        .preview-img {
+            max-width: 100%;
+            max-height: 300px;
+            border-radius: 10px;
+            box-shadow: 0 5px 15px rgba(0,0,0,0.1);
+        }
+        
+        .btn-upload {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            border: none;
+            padding: 18px 40px;
+            font-size: 18px;
+            font-weight: 600;
+            border-radius: 12px;
+            cursor: pointer;
+            width: 100%;
+            transition: all 0.3s;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 10px;
+        }
+        
+        .btn-upload:hover:not(:disabled) {
+            transform: translateY(-2px);
+            box-shadow: 0 10px 20px rgba(102, 126, 234, 0.4);
+        }
+        
+        .btn-upload:disabled {
+            background: #ccc;
+            cursor: not-allowed;
+            transform: none !important;
+        }
+        
+        .progress-container {
+            display: none;
+            background: #f8f9fa;
+            border-radius: 15px;
+            padding: 30px;
+            margin-top: 20px;
+        }
+        
+        .progress-header {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 10px;
+            margin-bottom: 20px;
+            color: #764ba2;
+            font-size: 18px;
+        }
+        
+        .progress-bar {
+            height: 10px;
+            background: #e9ecef;
+            border-radius: 5px;
+            overflow: hidden;
+            margin-bottom: 20px;
+        }
+        
+        .progress-fill {
+            height: 100%;
+            background: linear-gradient(90deg, #667eea, #764ba2);
+            width: 0%;
+            transition: width 0.5s;
+            border-radius: 5px;
+        }
+        
+        .progress-info {
+            display: flex;
+            justify-content: space-between;
+            color: #666;
+            font-size: 14px;
+        }
+        
+        .result-container {
+            display: none;
+            margin-top: 30px;
+        }
+        
+        .result-title {
+            color: #28a745;
+            font-size: 22px;
+            margin-bottom: 20px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 10px;
+        }
+        
+        .result-image {
+            max-width: 100%;
+            border-radius: 10px;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.2);
+            margin-bottom: 20px;
+        }
+        
+        .result-actions {
+            display: flex;
+            gap: 15px;
+        }
+        
+        .btn-download {
+            flex: 1;
+            background: #28a745;
+            color: white;
+            border: none;
+            padding: 15px;
+            border-radius: 10px;
+            cursor: pointer;
+            font-weight: 600;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 10px;
+        }
+        
+        .btn-another {
+            flex: 1;
+            background: #6c757d;
+            color: white;
+            border: none;
+            padding: 15px;
+            border-radius: 10px;
+            cursor: pointer;
+            font-weight: 600;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            gap: 10px;
+        }
+        
+        .no-tokens-container {
+            display: none;
+            background: #fff3cd;
+            border: 1px solid #ffc107;
+            border-radius: 15px;
+            padding: 30px;
+            text-align: center;
+            margin-top: 20px;
+        }
+        
+        .no-tokens-icon {
+            font-size: 48px;
+            color: #ffc107;
+            margin-bottom: 20px;
+        }
+        
+        .no-tokens-title {
+            color: #856404;
+            margin-bottom: 10px;
+        }
+        
+        .no-tokens-text {
+            color: #856404;
+            margin-bottom: 20px;
+        }
+        
+        .telegram-btn {
+            background: #0088cc;
+            color: white;
+            border: none;
+            padding: 15px 30px;
+            border-radius: 10px;
+            cursor: pointer;
+            font-weight: 600;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 10px;
+            text-decoration: none;
+            transition: all 0.3s;
+        }
+        
+        .telegram-btn:hover {
+            background: #0077b5;
+            transform: translateY(-2px);
+        }
+        
+        .spinner {
+            animation: spin 1s linear infinite;
+        }
+        
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+        
+        .hidden {
+            display: none !important;
+        }
+    </style>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+</head>
+<body>
+    <div class="container">
+        <!-- Header with tokens -->
+        <div class="header">
+            <div class="logo">
+                <i class="fas fa-magic"></i>
+                <span>AI Magic</span>
+            </div>
+            <div class="tokens" id="tokensDisplay">
+                <i class="fas fa-coins"></i>
+                <span id="tokenCount">0</span> tokens
+            </div>
+        </div>
+        
+        <!-- Main content -->
+        <div class="main-content">
+            <h1 class="title">AI Photo Editor</h1>
+            <p class="subtitle">Upload photo to start magic transformation</p>
+            
+            <!-- Upload area -->
+            <div class="upload-area" id="uploadArea">
+                <div class="upload-icon">
+                    <i class="fas fa-cloud-upload-alt"></i>
+                </div>
+                <div class="upload-text">Click to select or drag & drop</div>
+                <div class="upload-hint">JPG, PNG up to 10MB</div>
+                <div class="preview-container" id="previewContainer"></div>
+            </div>
+            
+            <input type="file" id="fileInput" accept="image/*" class="hidden">
+            
+            <!-- Upload button -->
+            <button class="btn-upload" id="uploadBtn" onclick="processImage()" disabled>
+                <i class="fas fa-bolt"></i> UPLOAD PHOTO
+            </button>
+            
+            <!-- Progress section -->
+            <div class="progress-container" id="progressSection">
+                <div class="progress-header">
+                    <i class="fas fa-sync-alt spinner"></i>
+                    <span>Processing...</span>
+                </div>
+                <div class="progress-bar">
+                    <div class="progress-fill" id="progressFill"></div>
+                </div>
+                <div class="progress-info">
+                    <span>Queue: <strong id="queuePosition">#1</strong></span>
+                    <span>Time left: <strong id="timeLeft">2</strong> min</span>
+                </div>
+            </div>
+            
+            <!-- Result section -->
+            <div class="result-container" id="resultSection">
+                <div class="result-title">
+                    <i class="fas fa-check-circle"></i>
+                    <span>Processing Complete!</span>
+                </div>
+                <img id="resultImage" class="result-image" alt="Result">
+                <div class="result-actions">
+                    <button class="btn-download" onclick="downloadResult()">
+                        <i class="fas fa-download"></i> Download
+                    </button>
+                    <button class="btn-another" onclick="processAnother()">
+                        <i class="fas fa-redo"></i> Another
+                    </button>
+                </div>
+            </div>
+            
+            <!-- No tokens section -->
+            <div class="no-tokens-container" id="noTokensSection">
+                <div class="no-tokens-icon">
+                    <i class="fas fa-coins"></i>
+                </div>
+                <h2 class="no-tokens-title">No tokens left!</h2>
+                <p class="no-tokens-text">You need tokens to process photos.</p>
+                <p class="no-tokens-text" style="margin-bottom: 30px;">Invite friends via Telegram bot to get more tokens.</p>
+                
+                <!-- Telegram bot link will be set by bot when WebApp opens -->
+                <a id="telegramBotLink" class="telegram-btn" target="_blank">
+                    <i class="fab fa-telegram"></i> Open Telegram Bot
+                </a>
+            </div>
+        </div>
+    </div>
+
+    <script src="script.js"></script>
+</body>
+</html>

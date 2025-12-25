@@ -1,0 +1,9 @@
+{
+  "name": "ai-photo-webapp",
+  "version": "1.0.0",
+  "description": "WebApp for AI photo processing",
+  "scripts": {
+    "start": "python app.py",
+    "dev": "python app.py"
+  }
+}
